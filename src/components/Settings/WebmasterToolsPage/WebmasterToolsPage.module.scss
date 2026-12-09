@@ -54,4 +54,53 @@
 
 .buttonContainer {
     margin-top: 1rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+
+    @media screen and (width <= 480px) {
+        flex-direction: column;
+
+        > * {
+            width: 100%;
+        }
+    }
+}
+
+/* Hand-off from the rankingCoach dashboard: context box above the fields */
+.handoff {
+    margin-bottom: 1.5rem;
+}
+
+.handoffHint {
+    display: block;
+    margin-top: 0.5rem;
+    color: #646970;
+}
+
+.handoffLinks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 0.5rem;
+}
+
+.linkButton {
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    color: #2271b1;
+    text-decoration: underline;
+    font: inherit;
+
+    &:disabled {
+        color: #646970;
+        cursor: default;
+        text-decoration: none;
+    }
+}
+
+.saveError {
+    margin-bottom: 1rem;
 }
