@@ -1,15 +1,6 @@
 import React, { useEffect, useState } from "react";
 import styles from "./WebmasterToolsPage.module.scss";
-import {
-  ComponentContainer,
-  Text,
-  TextTypes,
-  Input,
-  Button,
-  ButtonTypes,
-  ButtonSizes,
-  InfoBox,
-} from "vanguard";
+import { ComponentContainer, Text, TextTypes, Input, Button, ButtonTypes, ButtonSizes, InfoBox } from "vanguard";
 import { seoStore } from "@stores/swagger/rankingcoach/SeoStore";
 import { rcWindow } from "@stores/window.store";
 import { __, sprintf } from "@wordpress/i18n";
@@ -119,7 +110,7 @@ const WebmasterToolsPage: React.FC<{ reviewNotice?: React.ReactNode }> = ({ revi
   const replacesOther = handoffActive && savedGoogle !== "" && !alreadySaved;
   const handoffHost = hostOf(handoff?.siteUrl);
 
-  /** Saves both codes without the review prompt and reports whether the server holds the new Google code */
+  /** Saves the Google code (and the stored Bing code unchanged) without the review prompt; true when the server holds the new Google code */
   const persistDirect = async (): Promise<boolean> => {
     try {
       const response = (await seoStore
@@ -374,27 +365,32 @@ const WebmasterToolsPage: React.FC<{ reviewNotice?: React.ReactNode }> = ({ revi
               disabled={busy}
             />
 
-            <Input
-              value={bingCode}
-              onChange={(event: React.ChangeEvent<HTMLInputElement>) => setBingCode(event.target.value)}
-              onBlur={() => setBingCode(extractVerificationCode(bingCode))}
-              label={__("Bing Webmaster Tools", "beyondseo")}
-              labelType="outer"
-              placeholder={__("Verification code or meta tag", "beyondseo")}
-              infoText={
-                bingError ||
-                __(
-                  "In Bing Webmaster Tools choose the HTML Meta Tag method and copy the code (the content value of the tag).",
-                  "beyondseo",
-                )
-              }
-              className={styles.codeInput}
-              disabled={busy}
-            />
+            {!handoffActive && (
+              <Input
+                value={bingCode}
+                onChange={(event: React.ChangeEvent<HTMLInputElement>) => setBingCode(event.target.value)}
+                onBlur={() => setBingCode(extractVerificationCode(bingCode))}
+                label={__("Bing Webmaster Tools", "beyondseo")}
+                labelType="outer"
+                placeholder={__("Verification code or meta tag", "beyondseo")}
+                infoText={
+                  bingError ||
+                  __(
+                    "In Bing Webmaster Tools choose the HTML Meta Tag method and copy the code (the content value of the tag).",
+                    "beyondseo",
+                  )
+                }
+                className={styles.codeInput}
+                disabled={busy}
+              />
+            )}
 
             <Text type={TextTypes.text} className={styles.note}>
               {handoffActive
-                ? __("Google's check runs from your rankingCoach dashboard. You will be taken there after saving.", "beyondseo")
+                ? __(
+                    "Google's check runs from your rankingCoach dashboard. You will be taken there after saving.",
+                    "beyondseo",
+                  )
                 : __("After saving, go back to the search engine and click Verify.", "beyondseo")}
             </Text>
 
@@ -405,15 +401,17 @@ const WebmasterToolsPage: React.FC<{ reviewNotice?: React.ReactNode }> = ({ revi
             )}
 
             <div className={styles.buttonContainer}>
-              <Button
-                size={ButtonSizes.extraLarge}
-                type={handoffActive ? ButtonTypes.secondary : ButtonTypes.primary}
-                onClick={handleSave}
-                disabled={!!googleError || !!bingError || busy}
-                isLoading={isSaving}
-              >
-                {__("Save changes", "beyondseo")}
-              </Button>
+              {!handoffActive && (
+                <Button
+                  size={ButtonSizes.extraLarge}
+                  type={ButtonTypes.primary}
+                  onClick={handleSave}
+                  disabled={!!googleError || !!bingError || busy}
+                  isLoading={isSaving}
+                >
+                  {__("Save changes", "beyondseo")}
+                </Button>
+              )}
               {handoffActive && (
                 <Button
                   size={ButtonSizes.extraLarge}
