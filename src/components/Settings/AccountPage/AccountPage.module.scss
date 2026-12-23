@@ -188,3 +188,12 @@
         }
     }
 }
+
+.notice {
+    margin-top: 1.25rem;
+
+    // InfoBox is a content-sized flex item inside its own container: stretch it to the section width
+    [class*="InfoBoxComponent"] {
+        flex: 1;
+    }
+}

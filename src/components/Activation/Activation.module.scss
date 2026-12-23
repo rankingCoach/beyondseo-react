@@ -232,3 +232,112 @@
     }
 }
 
+// sits 16px below the description (64px bottom margin, 32px on small screens) and 16px above the option cards
+.earlier-request {
+    width: 100%;
+    max-width: 560px;
+    margin: -48px 0 40px;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+
+    @media screen and (width <= 782px) {
+        margin: -16px 0 16px;
+    }
+}
+
+.option-cards {
+    display: grid;
+    gap: 16px;
+    width: 100%;
+    max-width: 640px;
+    margin-top: -24px;
+
+    @media screen and (width <= 782px) {
+        margin-top: 0;
+    }
+}
+
+.option-card {
+    cursor: pointer;
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    padding: 20px;
+    text-align: left;
+    background: #fff;
+    border: 1px solid var(--fn-divider-gl);
+    border-radius: 8px;
+    transition:
+        border-color 0.15s ease-in-out,
+        box-shadow 0.15s ease-in-out;
+
+    &:hover {
+        border-color: var(--n400, #9aa5b5);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--p500, #2271b1);
+        outline-offset: 2px;
+    }
+}
+
+.option-card-selected,
+.option-card-selected:hover {
+    border-color: var(--p500, #2271b1);
+    box-shadow: 0 0 0 1px var(--p500, #2271b1);
+}
+
+.option-icon {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    color: var(--p500, #2271b1);
+    background: var(--p100, #eef4fb);
+    border-radius: 8px;
+}
+
+.option-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.option-title,
+.option-description {
+    white-space: normal;
+}
+
+.option-radio {
+    position: relative;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    margin-top: 2px;
+    border: 2px solid var(--n400, #9aa5b5);
+    border-radius: 50%;
+
+    &::after {
+        content: "";
+        position: absolute;
+        inset: 3px;
+        transform: scale(0);
+        background: var(--p500, #2271b1);
+        border-radius: 50%;
+        transition: transform 0.15s ease-in-out;
+    }
+
+    .option-card-selected & {
+        border-color: var(--p500, #2271b1);
+
+        &::after {
+            transform: scale(1);
+        }
+    }
+}

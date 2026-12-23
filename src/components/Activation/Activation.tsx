@@ -5,8 +5,11 @@ import {
   Button,
   ButtonSizes,
   ButtonTypes,
+  classNames,
   ComponentContainer,
+  Icon,
   IconNames,
+  IconSize,
   Input,
   CheckBox,
   Text,
@@ -26,13 +29,24 @@ interface ActivationProps {
   isPluginLoading?: boolean;
 }
 
-type ActivationView = "form" | "error" | "success" | "recover" | "recoverSuccess";
+type ActivationView =
+  | "form"
+  | "error"
+  | "success"
+  | "recover"
+  | "recoverSuccess"
+  | "websiteMismatch"
+  | "websiteChangeSent";
+
+/** What the customer wants done with the project the code is already bound to. */
+export type WebsiteChangeAction = "updateWebsite" | "newProject";
 
 export const Activation: React.FC<ActivationProps> = ({ isPluginLoading }) => {
   // REST routes and admin pages come from the central internal-links helper (PHP-localized,
   // plain WordPress defaults as fallback), so no URL is built in this component.
   const ACTIVATE_URL = getPluginRestUrl("account/activate");
   const RECOVER_URL = getPluginRestUrl("account/recoverActivationCode");
+  const WEBSITE_CHANGE_URL = getPluginRestUrl("account/requestWebsiteChange");
   const ONBOARDING_URL = getAdminPageUrl(AdminPage.Onboarding, { skipWelcomeScreen: 1 });
   const REGISTRATION_URL = getAdminPageUrl(AdminPage.Registration);
   // Partner-aware support link (IONOS desk for IONOS installs, rankingCoach otherwise), resolved server-side
@@ -48,10 +62,18 @@ export const Activation: React.FC<ActivationProps> = ({ isPluginLoading }) => {
   const [codeError, setCodeError] = useState("");
   const { plugin } = useSelector((state: RootState) => state.app);
   const adminEmail = plugin?.pluginData?.website?.settings?.adminEmail || "";
+  const homeUrl = plugin?.pluginData?.website?.settings?.homeUrl || window.location.origin;
   const [recoverEmail, setRecoverEmail] = useState(adminEmail);
   const [recoverEmailError, setRecoverEmailError] = useState("");
   const [isRecovering, setIsRecovering] = useState(false);
-  const [previousView, setPreviousView] = useState<"form" | "recover">("form");
+  const [previousView, setPreviousView] = useState<"form" | "recover" | "websiteMismatch">("form");
+  const [linkedWebsite, setLinkedWebsite] = useState("");
+  // The address rankingCoach knows this website by; the plugin reports it and the project would move to it
+  const [targetWebsite, setTargetWebsite] = useState(homeUrl);
+  // Unix time of a confirmation email already sent for this code, while its link is still valid
+  const [earlierRequestAt, setEarlierRequestAt] = useState<number | null>(null);
+  const [websiteChangeAction, setWebsiteChangeAction] = useState<WebsiteChangeAction | null>(null);
+  const [isRequestingWebsiteChange, setIsRequestingWebsiteChange] = useState(false);
 
   useEffect(() => {
     if (view !== "success") return;
@@ -81,6 +103,12 @@ export const Activation: React.FC<ActivationProps> = ({ isPluginLoading }) => {
       const data = await res.json();
       if (data.success === true) {
         setView("success");
+      } else if (data.code === "website_mismatch") {
+        setLinkedWebsite(typeof data.linkedWebsite === "string" ? data.linkedWebsite : "");
+        setTargetWebsite(typeof data.website === "string" && data.website !== "" ? data.website : homeUrl);
+        setEarlierRequestAt(typeof data.pendingRequest?.time === "number" ? data.pendingRequest.time : null);
+        setWebsiteChangeAction(null);
+        setView("websiteMismatch");
       } else {
         setErrorMessage(data.message || __("Activation failed.", "beyondseo"));
         setErrorDetails(typeof data.details === "string" ? data.details : "");
@@ -134,6 +162,107 @@ export const Activation: React.FC<ActivationProps> = ({ isPluginLoading }) => {
     } finally {
       setIsRecovering(false);
     }
+  };
+
+  const handleWebsiteChangeSubmit = async () => {
+    if (isRequestingWebsiteChange || !websiteChangeAction) return;
+    setIsRequestingWebsiteChange(true);
+    try {
+      const res = await fetch(WEBSITE_CHANGE_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-WP-Nonce": getRestNonce(),
+        },
+        body: JSON.stringify({ activationCode: activationCode.trim(), action: websiteChangeAction }),
+      });
+      const data = await res.json();
+      if (data.success === true) {
+        setView("websiteChangeSent");
+      } else {
+        setErrorMessage(
+          data.message ||
+            __("The request could not be sent. Please try again later or contact customer support.", "beyondseo"),
+        );
+        setErrorDetails(typeof data.details === "string" ? data.details : "");
+        setPreviousView("websiteMismatch");
+        setView("error");
+      }
+    } catch (e) {
+      setErrorMessage(
+        __("The request could not be sent. Please try again later or contact customer support.", "beyondseo"),
+      );
+      setErrorDetails("");
+      setPreviousView("websiteMismatch");
+      setView("error");
+    } finally {
+      setIsRequestingWebsiteChange(false);
+    }
+  };
+
+  const websiteChangeOptions: { action: WebsiteChangeAction; icon: IconNames; title: string; description: string }[] = [
+    {
+      action: "updateWebsite",
+      icon: IconNames.refresh,
+      title: __("Keep my project, update its address", "beyondseo"),
+      description: sprintf(
+        /* translators: %s: website address */
+        __(
+          "Same website, new address — for example a temporary domain that went live. The project, its settings and your subscription are kept, and the project moves to %s.",
+          "beyondseo",
+        ),
+        targetWebsite,
+      ),
+    },
+    {
+      action: "newProject",
+      icon: IconNames.add,
+      title: __("Start a new project for this website", "beyondseo"),
+      description: sprintf(
+        /* translators: %s: website address */
+        __(
+          "This is a different website. The plugin is disconnected from the current project and onboarding starts from scratch for %s. The old project is deactivated and later removed, unless another subscription still uses it.",
+          "beyondseo",
+        ),
+        targetWebsite,
+      ),
+    },
+  ];
+
+  const renderWebsiteChangeOption = (option: (typeof websiteChangeOptions)[number]) => {
+    const selected = websiteChangeAction === option.action;
+    const select = () => {
+      if (!isRequestingWebsiteChange) setWebsiteChangeAction(option.action);
+    };
+    return (
+      <div
+        key={option.action}
+        role="radio"
+        aria-checked={selected}
+        tabIndex={0}
+        className={classNames(styles.optionCard, selected ? styles.optionCardSelected : undefined)}
+        onClick={select}
+        onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            select();
+          }
+        }}
+      >
+        <span className={styles.optionIcon} aria-hidden="true">
+          <Icon type={IconSize.medium}>{option.icon}</Icon>
+        </span>
+        <span className={styles.optionBody}>
+          <Text type={TextTypes.textIntro} fontWeight={FontWeights.medium} className={styles.optionTitle}>
+            {option.title}
+          </Text>
+          <Text type={TextTypes.textHelp} className={styles.optionDescription}>
+            {option.description}
+          </Text>
+        </span>
+        <span className={styles.optionRadio} aria-hidden="true" />
+      </div>
+    );
   };
 
   return (
@@ -282,6 +411,67 @@ export const Activation: React.FC<ActivationProps> = ({ isPluginLoading }) => {
             </Text>
           </>
         )}
+
+        {view === "websiteMismatch" && (
+          <>
+            <Text type={TextTypes.heading1} fontWeight={FontWeights.bold} className={styles.authTitle}>
+              {__("This activation code is linked to another website", "beyondseo")}
+            </Text>
+            <Text type={TextTypes.text} className={styles.authDescription}>
+              {linkedWebsite
+                ? sprintf(
+                    /* translators: %s: website address */
+                    __(
+                      "The code is already in use by the project for %s. Choose what should happen with that project. We then send a confirmation email to the email address of your account: nothing changes until you confirm it there.",
+                      "beyondseo",
+                    ),
+                    linkedWebsite,
+                  )
+                : __(
+                    "The code is already in use by a project with a different website address. Choose what should happen with that project. We then send a confirmation email to the email address of your account: nothing changes until you confirm it there.",
+                    "beyondseo",
+                  )}
+            </Text>
+            {earlierRequestAt !== null && (
+              <Text type={TextTypes.textHelp} className={styles.earlierRequest}>
+                {sprintf(
+                  /* translators: %s: date and time the email was sent */
+                  __(
+                    "A confirmation email was already sent on %s. Confirm it from your inbox, then enter the activation code again. A new request makes the link in that email invalid.",
+                    "beyondseo",
+                  ),
+                  new Date(earlierRequestAt * 1000).toLocaleString(),
+                )}
+              </Text>
+            )}
+            <div
+              className={styles.optionCards}
+              role="radiogroup"
+              aria-label={__("What happened to the linked website?", "beyondseo")}
+            >
+              {websiteChangeOptions.map(renderWebsiteChangeOption)}
+            </div>
+          </>
+        )}
+
+        {view === "websiteChangeSent" && (
+          <>
+            <Text type={TextTypes.heading1} fontWeight={FontWeights.bold} className={styles.authTitle}>
+              {__("Check your inbox", "beyondseo")}
+            </Text>
+            <Text type={TextTypes.text} className={styles.authDescription}>
+              {websiteChangeAction === "newProject"
+                ? __(
+                    "We sent a confirmation email to the email address of your account. Open it and confirm within 24 hours that the plugin starts a new project. Then enter the same activation code here again to set up this website.",
+                    "beyondseo",
+                  )
+                : __(
+                    "We sent a confirmation email to the email address of your account. Open it and confirm the new website address within 24 hours. Then enter the same activation code here again to continue with your existing project.",
+                    "beyondseo",
+                  )}
+            </Text>
+          </>
+        )}
       </div>
 
       <div className={styles.bottomDivider} />
@@ -364,6 +554,38 @@ export const Activation: React.FC<ActivationProps> = ({ isPluginLoading }) => {
         )}
 
         {view === "recoverSuccess" && (
+          <Button type={ButtonTypes.primary} size={ButtonSizes.extraLarge} onClick={() => setView("form")}>
+            {__("Enter activation code", "beyondseo")}
+          </Button>
+        )}
+
+        {view === "websiteMismatch" && (
+          <>
+            <Button
+              type={ButtonTypes.secondary}
+              size={ButtonSizes.extraLarge}
+              iconLeft={IconNames.arrowLeft}
+              onClick={() => setView("form")}
+              className={styles.backButton}
+              disabled={isRequestingWebsiteChange}
+            >
+              {__("Back", "beyondseo")}
+            </Button>
+            <Button
+              type={ButtonTypes.primary}
+              size={ButtonSizes.extraLarge}
+              iconLeft={IconNames.mail}
+              onClick={handleWebsiteChangeSubmit}
+              disabled={!websiteChangeAction || isRequestingWebsiteChange}
+              isLoading={isRequestingWebsiteChange}
+              aria-busy={isRequestingWebsiteChange}
+            >
+              {__("Send confirmation email", "beyondseo")}
+            </Button>
+          </>
+        )}
+
+        {view === "websiteChangeSent" && (
           <Button type={ButtonTypes.primary} size={ButtonSizes.extraLarge} onClick={() => setView("form")}>
             {__("Enter activation code", "beyondseo")}
           </Button>
