@@ -8,6 +8,7 @@ import { rcWindow } from "@stores/window.store";
  * The PHP side is the single source of truth: Assets::front() / Assets::frontElementor()
  * localize `adminurl`, `endpoint`, `restNonce` and Assets::getInternalLinksData()
  * (adminRootUrl, restRootUrl, robotsUrl, feedUrl, sitemapUrl) into `window.rankingCoachReactData`.
+ * On the posts/pages list only `window.rankingCoachRestData` exists, so the REST helpers read it next.
  * The defaults below are plain WordPress conventions and only apply when that data is missing.
  * Never build these URLs in components.
  */
@@ -48,6 +49,19 @@ export enum AdminPage {
 const getLinksData = (): InternalLinksData =>
   (rcWindow?.rankingCoachReactData as InternalLinksData | undefined) || {};
 
+/**
+ * `window.rankingCoachRestData` (AdminManager::enqueue_admin_scripts()). On the posts/pages list
+ * (edit.php) it is the only data PHP provides: `rankingCoachReactData` is not localized there.
+ */
+interface RestData {
+  /** rest_url('rankingcoach/seo/') */
+  restUrl?: string;
+  /** rest_url() */
+  restRootUrl?: string;
+}
+
+const getRestData = (): RestData => (rcWindow?.rankingCoachRestData as RestData | undefined) || {};
+
 const trimTrailingSlashes = (url: string): string => url.replace(/\/+$/, "");
 
 /** Append query params, using `&` when the URL already carries a query string (e.g. `?rest_route=`). */
@@ -83,11 +97,14 @@ export const getAdminRootUrl = (): string => {
 
 /** Absolute URL of a route in the plugin REST namespace, e.g. getPluginRestUrl("account/activate"). */
 export const getPluginRestUrl = (route: string, params?: QueryParams): string =>
-  appendQuery(joinRoute(getLinksData().endpoint || "/wp-json/rankingcoach/seo", route), params);
+  appendQuery(
+    joinRoute(getLinksData().endpoint || getRestData().restUrl || "/wp-json/rankingcoach/seo", route),
+    params,
+  );
 
 /** Absolute URL of a WordPress core REST route, e.g. getWpRestUrl("wp/v2/posts/1"). */
 export const getWpRestUrl = (route: string, params?: QueryParams): string =>
-  appendQuery(joinRoute(getLinksData().restRootUrl || "/wp-json", route), params);
+  appendQuery(joinRoute(getLinksData().restRootUrl || getRestData().restRootUrl || "/wp-json", route), params);
 
 /** REST nonce for requests made outside the HttpStore (`X-WP-Nonce` header). */
 export const getRestNonce = (): string => getLinksData().restNonce || rcWindow?.rankingCoachRestData?.nonce || "";
