@@ -5,7 +5,7 @@ import { catchError, map } from "rxjs/operators";
 import { EndPoint } from "../api-config";
 import { BaseModel } from "@models/BaseModel";
 import { BaseStore } from "./base.store";
-import { parseParams } from "./store-helpers/parse-params";
+import { ParamType, parseParams } from "./store-helpers/parse-params";
 import { stores } from "./stores";
 import { getPluginRestUrl, getRestNonce } from "../helpers/internal-links";
 import { MetaTagsGetResponseDto } from "@models/swagger/App/Presentation/Api/Client/Integrations/WordPress/Dtos/MetaTagsGetResponseDto";
@@ -79,6 +79,14 @@ export class HttpStore extends BaseStore {
     return Headers;
   }
 
+  /** Request URL with its query string; joins with `&` when the REST root already carries one (`?rest_route=`). */
+  private buildUrl(endPoint: EndPoint, queryParams?: ParamType): string {
+    const url = endPoint.get();
+    const query = parseParams(queryParams);
+
+    return url.includes("?") ? `${url}${query.replace(/^\?/, "&")}` : `${url}${query}`;
+  }
+
   persistReview(reviewEvent: ReviewEvent): Observable<ReviewPersistenceResponse> {
     return this.post(new EndPoint(getPluginRestUrl("review")), { reviewEvent });
   }
@@ -115,7 +123,7 @@ export class HttpStore extends BaseStore {
       store: this,
       method: "GET",
       headers: this.getHeaders(false, token),
-      url: `${endPoint.get()}${parseParams(queryParams)}`,
+      url: this.buildUrl(endPoint, queryParams),
       signal,
     };
     return Axios.request(options).pipe(
@@ -151,7 +159,7 @@ export class HttpStore extends BaseStore {
       method: "POST",
       headers: this.getHeaders(contentType === "multipart/form-data", bearerToken),
       data: body,
-      url: `${endPoint.get()}${parseParams(queryParams)}`,
+      url: this.buildUrl(endPoint, queryParams),
       signal,
       onUploadProgress: (progress) => {
         if (progress.total !== undefined) {
@@ -183,7 +191,7 @@ export class HttpStore extends BaseStore {
       method: "PUT",
       headers: this.getHeaders(),
       data: requestBody,
-      url: `${endPoint.get()}${parseParams(queryParams)}`,
+      url: this.buildUrl(endPoint, queryParams),
       signal,
     };
 
@@ -210,7 +218,7 @@ export class HttpStore extends BaseStore {
       method: "DELETE",
       headers: this.getHeaders(),
       data: requestBody,
-      url: `${endPoint.get()}${parseParams(queryParams)}`,
+      url: this.buildUrl(endPoint, queryParams),
       signal,
     };
 
@@ -237,7 +245,7 @@ export class HttpStore extends BaseStore {
       method: "PATCH",
       headers: this.getHeaders(),
       data: requestBody,
-      url: `${endPoint.get()}${parseParams(queryParams)}`,
+      url: this.buildUrl(endPoint, queryParams),
       signal,
     };
 
