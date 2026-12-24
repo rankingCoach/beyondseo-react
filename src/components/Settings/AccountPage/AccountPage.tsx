@@ -5,13 +5,12 @@ import {
   ComponentContainer,
   EditModal,
   FontWeights,
-  InfoBox,
   Skeleton,
   Text,
   TextTypes,
   ButtonSizes,
 } from "vanguard";
-import { __, sprintf } from "@wordpress/i18n";
+import { __ } from "@wordpress/i18n";
 import { AdminPage, getAdminPageUrl, getPluginRestUrl, getRestNonce } from "@helpers/internal-links";
 import { redirectToConnectPage } from "@helpers/onboarding-helpers";
 import styles from "./AccountPage.module.scss";
@@ -26,14 +25,7 @@ export interface AccountProjectState {
   projectId: number | null;
   locationId: number | null;
   website: string;
-  linkedWebsite: string | null;
-  websiteChangePending: boolean;
-  /** Unix time of the confirmation email whose link is still valid, if one was sent for the current address. */
-  websiteChangeRequestedAt: number | null;
 }
-
-/** "updated": the project uses the current address now. "confirmationSent": the account's owner has to confirm by email. */
-export type AccountWebsiteChangeOutcome = "updated" | "confirmationSent";
 
 export type AccountProjectDeletionOutcome = "deleted" | "deferred" | "alreadyDeleted";
 
@@ -118,9 +110,6 @@ const parseProject = (value: unknown): AccountProjectState => {
     projectId: value.projectId as number | null,
     locationId: value.locationId as number | null,
     website: value.website,
-    linkedWebsite: typeof value.linkedWebsite === "string" && value.linkedWebsite !== "" ? value.linkedWebsite : null,
-    websiteChangePending: value.websiteChangePending === true,
-    websiteChangeRequestedAt: isIdentifier(value.websiteChangeRequestedAt) ? value.websiteChangeRequestedAt : null,
   };
 };
 
@@ -292,38 +281,6 @@ const createAccountProject = async (): Promise<AccountProjectState> => {
   return project;
 };
 
-const requestAccountWebsiteChange = async (
-  locationId: number,
-): Promise<{ outcome: AccountWebsiteChangeOutcome; project: AccountProjectState }> => {
-  const failure = __(
-    "The website address could not be updated. Please try again later or contact customer support.",
-    "beyondseo",
-  );
-  let response: Response;
-  let data: unknown;
-  try {
-    response = await fetch(getPluginRestUrl(`account/project/${locationId}/requestWebsiteChange`), {
-      method: "POST",
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: { "X-WP-Nonce": getRestNonce(), Accept: "application/json" },
-    });
-    data = await response.json();
-  } catch {
-    throw new AccountProjectRequestError(failure, "account_project_network_error");
-  }
-  if (!response.ok) {
-    // The plugin answers with a translated, cause-specific message for this route
-    const message = isRecord(data) && typeof data.message === "string" && data.message !== "" ? data.message : failure;
-    const code = isRecord(data) && typeof data.code === "string" ? data.code : "account_project_invalid_response";
-    throw new AccountProjectRequestError(message, code, response.status);
-  }
-  if (!isRecord(data) || (data.outcome !== "updated" && data.outcome !== "confirmationSent")) {
-    throw new AccountProjectRequestError(failure, "account_project_invalid_response", response.status);
-  }
-  return { outcome: data.outcome, project: parseProject(data.project) };
-};
-
 const focusableSelector =
   'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
@@ -345,8 +302,6 @@ const AccountPage: React.FC<AccountPageProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [cleanupBlocked, setCleanupBlocked] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
-  const [isUpdatingWebsite, setIsUpdatingWebsite] = useState(false);
-  const [websiteUpdated, setWebsiteUpdated] = useState(false);
   const pendingRef = useRef(false);
   const modalContentRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -560,43 +515,6 @@ const AccountPage: React.FC<AccountPageProps> = ({
   };
 
   const disabled = isLoading || isDeleting || isCreating || !!loadError || cleanupBlocked || needsRefresh;
-  const normalizeWebsite = (url: string) =>
-    url
-      .replace(/^https?:\/\//i, "")
-      .replace(/^www\./i, "")
-      .replace(/\/+$/, "")
-      .toLowerCase();
-  const websiteOutdated =
-    !!project?.connected &&
-    (project.websiteChangePending ||
-      (!!project.linkedWebsite && normalizeWebsite(project.linkedWebsite) !== normalizeWebsite(project.website)));
-  const websiteChangeRequested = !!project?.connected && project.websiteChangeRequestedAt !== null;
-  const handleWebsiteChange = async () => {
-    if (pendingRef.current || disabled || !project?.connected || !project.locationId || isUpdatingWebsite) return;
-    pendingRef.current = true;
-    setIsUpdatingWebsite(true);
-    setWebsiteUpdated(false);
-    setActionError(null);
-    try {
-      const result = await requestAccountWebsiteChange(project.locationId);
-      if (!mountedRef.current) return;
-      onProjectChange(result.project);
-      setWebsiteUpdated(result.outcome === "updated");
-    } catch (error) {
-      if (!mountedRef.current) return;
-      setActionError(
-        error instanceof AccountProjectRequestError
-          ? error.message
-          : __(
-              "The website address could not be updated. Please try again later or contact customer support.",
-              "beyondseo",
-            ),
-      );
-    } finally {
-      pendingRef.current = false;
-      if (mountedRef.current) setIsUpdatingWebsite(false);
-    }
-  };
   const projectCreated = project?.connected && createdProjectId !== null && project.projectId === createdProjectId;
   const status = projectCreated
     ? __(
@@ -713,76 +631,6 @@ const AccountPage: React.FC<AccountPageProps> = ({
                   {__("Open onboarding", "beyondseo")}
                 </Button>
               </div>
-            )}
-            {project.connected && (
-              <>
-                <div className={styles.separator} />
-                <section>
-                  <Text type={TextTypes.textIntro} fontWeight={FontWeights.medium} className={styles.sectionTitle}>
-                    {__("Website address", "beyondseo")}
-                  </Text>
-                  <Text type={TextTypes.text} className={styles.description}>
-                    {__(
-                      "Moved this website to a new address? Keep your project and let it follow the site. If the change needs a confirmation, we send an email to the email address of your account first.",
-                      "beyondseo",
-                    )}
-                  </Text>
-                  <dl className={styles.details}>
-                    <div>
-                      <dt>{__("Linked to project", "beyondseo")}</dt>
-                      <dd>{project.linkedWebsite ?? __("Not available", "beyondseo")}</dd>
-                    </div>
-                    <div>
-                      <dt>{__("Current address", "beyondseo")}</dt>
-                      <dd>{project.website}</dd>
-                    </div>
-                  </dl>
-                  {websiteOutdated && !websiteChangeRequested && (
-                    <div className={styles.notice}>
-                      <InfoBox
-                        type="warn"
-                        borderRadius={8}
-                        description={__(
-                          "The project still points to the previous address. Update it so rankings, keywords and reports follow this website.",
-                          "beyondseo",
-                        )}
-                      />
-                    </div>
-                  )}
-                  {websiteChangeRequested && (
-                    <div role="status" className={styles.status}>
-                      {sprintf(
-                        /* translators: %s: date and time the email was sent */
-                        __(
-                          "We sent a confirmation email to the email address of your account on %s. The project follows this website as soon as the change is confirmed there. The link in the email is valid for 24 hours.",
-                          "beyondseo",
-                        ),
-                        new Date((project.websiteChangeRequestedAt ?? 0) * 1000).toLocaleString(),
-                      )}
-                    </div>
-                  )}
-                  {websiteUpdated && !websiteOutdated && (
-                    <div role="status" className={styles.status}>
-                      {__("The project now uses this website's address.", "beyondseo")}
-                    </div>
-                  )}
-                  <div className={styles.actions}>
-                    <Button
-                      size={ButtonSizes.extraLarge}
-                      type={websiteOutdated && !websiteChangeRequested ? ButtonTypes.primary : ButtonTypes.secondary}
-                      disabled={disabled || isUpdatingWebsite}
-                      onClick={handleWebsiteChange}
-                      testId="account-website-change-button"
-                    >
-                      {isUpdatingWebsite
-                        ? __("Updating website address…", "beyondseo")
-                        : websiteChangeRequested
-                          ? __("Check again or resend the email", "beyondseo")
-                          : __("Update website address", "beyondseo")}
-                    </Button>
-                  </div>
-                </section>
-              </>
             )}
             <div className={styles.separator} />
             {project.connected ? (
